@@ -1,0 +1,16 @@
+{
+    "project_info": {
+        "name": "MyDockingExperiment",
+        "created": "2025-12-06T17:24:02.722858",
+        "version": "1.0",
+        "simdock_version": "3.1"
+    },
+    "files": {
+        "receptors": [],
+        "ligands": [],
+        "results": []
+    },
+    "docking_sessions": [],
+    "settings": {},
+    "metadata": {}
+}

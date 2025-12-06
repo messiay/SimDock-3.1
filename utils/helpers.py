@@ -1,12 +1,13 @@
 import subprocess
 import os
+import sys
 from typing import Optional
 import shlex
 
 from .config import CREATE_NO_WINDOW
 
 
-def run_command(command: list, cwd: str = None) -> Optional[subprocess.CompletedProcess]:
+def run_command(command: list, cwd: str = None, timeout: int = None) -> Optional[subprocess.CompletedProcess]:
     """Run a system command with error handling."""
     try:
         # Handle conda commands specially
@@ -16,16 +17,17 @@ def run_command(command: list, cwd: str = None) -> Optional[subprocess.Completed
                 # Convert list to string for shell execution
                 command_str = ' '.join([shlex.quote(str(arg)) for arg in command])
                 return subprocess.run(command_str, check=True, capture_output=True, 
-                                    text=True, shell=True, creationflags=CREATE_NO_WINDOW, cwd=cwd)
+                                    text=True, shell=True, creationflags=CREATE_NO_WINDOW, cwd=cwd, timeout=timeout)
             else:
                 return subprocess.run(command, check=True, capture_output=True, 
-                                    text=True, creationflags=CREATE_NO_WINDOW, cwd=cwd)
+                                    text=True, creationflags=CREATE_NO_WINDOW, cwd=cwd, timeout=timeout)
         else:
             # Regular command execution
             return subprocess.run(command, check=True, capture_output=True, 
-                                text=True, creationflags=CREATE_NO_WINDOW, cwd=cwd)
+                                text=True, creationflags=CREATE_NO_WINDOW, cwd=cwd, timeout=timeout)
     except FileNotFoundError:
-        raise Exception(f"Command not found: {command[0]}")
+        path_env = os.environ.get('PATH', 'PATH not set')
+        raise Exception(f"Command not found: '{command[0]}'. Working Dir: {os.getcwd()}. PATH: {path_env}")
     except subprocess.CalledProcessError as e:
         raise Exception(f"Error with {command[0]}: {e.stderr}\nOutput: {e.stdout}")
 

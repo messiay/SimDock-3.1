@@ -40,15 +40,34 @@ class DockingSetupTab:
         self.canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
         
+        # Ensure scrollable frame expands to fill canvas
+        self.canvas.bind('<Configure>', self._on_canvas_configure)
+        
         # Bind mousewheel to canvas
+        # Bind mousewheel to canvas and scrollable frame
         self.canvas.bind("<MouseWheel>", self._on_mousewheel)
+        self.scrollable_frame.bind("<MouseWheel>", self._on_mousewheel)
         
         # Setup content
         self._create_receptor_section()
         self._create_ligand_section()
         self._create_docking_section()
         self._create_control_buttons()
+        
+        # Recursively bind mousewheel to all children
+        self._bind_mousewheel_recursive(self.scrollable_frame)
+
+    def _bind_mousewheel_recursive(self, widget):
+        """Recursively bind mousewheel event to widget and its children."""
+        widget.bind("<MouseWheel>", self._on_mousewheel)
+        for child in widget.winfo_children():
+            self._bind_mousewheel_recursive(child)
     
+    def _on_canvas_configure(self, event):
+        """Handle canvas resize to stretch the inner frame."""
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.canvas.itemconfig(self.canvas.find_withtag("all")[0], width=event.width)
+
     def _on_mousewheel(self, event):
         """Handle mousewheel scrolling."""
         self.canvas.yview_scroll(int(-1*(event.delta/120)), "units")
@@ -62,7 +81,7 @@ class DockingSetupTab:
         title_label = ctk.CTkLabel(
             receptor_frame, 
             text="Receptor Setup", 
-            font=ctk.CTkFont(size=16, weight="bold")
+            font=ctk.CTkFont(size=20, weight="bold")
         )
         title_label.pack(anchor="w", pady=(10, 5), padx=10)
         
@@ -70,7 +89,7 @@ class DockingSetupTab:
         list_frame = ctk.CTkFrame(receptor_frame)
         list_frame.pack(fill="x", pady=5, padx=10)
         
-        ctk.CTkLabel(list_frame, text="Receptors:").pack(anchor="w", pady=(5, 0), padx=5)
+        ctk.CTkLabel(list_frame, text="Receptors:", font=ctk.CTkFont(size=14)).pack(anchor="w", pady=(5, 0), padx=5)
         
         # Create listbox with scrollbar
         list_container = ctk.CTkFrame(list_frame)
@@ -78,11 +97,12 @@ class DockingSetupTab:
         
         self.receptor_listbox = tk.Listbox(
             list_container, 
-            height=4,
+            height=6,
             bg='#343638',
             fg='white',
             selectbackground='#3b8ed0',
-            selectforeground='white'
+            selectforeground='white',
+            font=("Roboto", 12)
         )
         scrollbar = ttk.Scrollbar(list_container, orient="vertical")
         
@@ -120,12 +140,14 @@ class DockingSetupTab:
         pdb_frame.pack(fill="x", pady=5, padx=10)
         
         ctk.CTkLabel(pdb_frame, text="Or fetch from PDB:").pack(side="left")
-        ctk.CTkEntry(
+        self.pdb_entry = ctk.CTkEntry(
             pdb_frame, 
             textvariable=self.app.pdb_id,
             placeholder_text="PDB ID",
             width=80
-        ).pack(side="left", padx=5)
+        )
+        self.pdb_entry.pack(side="left", padx=5)
+        self.pdb_entry.bind('<Return>', lambda e: self.app.fetch_pdb_structure())
         ctk.CTkButton(
             pdb_frame, 
             text="Download", 
@@ -149,7 +171,7 @@ class DockingSetupTab:
         title_label = ctk.CTkLabel(
             ligand_frame, 
             text="Ligand Setup", 
-            font=ctk.CTkFont(size=16, weight="bold")
+            font=ctk.CTkFont(size=20, weight="bold")
         )
         title_label.pack(anchor="w", pady=(10, 5), padx=10)
         
@@ -176,12 +198,14 @@ class DockingSetupTab:
         pubchem_frame.pack(fill="x", pady=5, padx=10)
         
         ctk.CTkLabel(pubchem_frame, text="Or fetch from PubChem:").pack(side="left")
-        ctk.CTkEntry(
+        self.pubchem_entry = ctk.CTkEntry(
             pubchem_frame, 
             textvariable=self.app.pubchem_id,
             placeholder_text="Enter CID or name",
             width=150
-        ).pack(side="left", padx=5)
+        )
+        self.pubchem_entry.pack(side="left", padx=5)
+        self.pubchem_entry.bind('<Return>', lambda e: self.app.fetch_pubchem_ligand())
         ctk.CTkButton(
             pubchem_frame, 
             text="Download", 
@@ -193,7 +217,7 @@ class DockingSetupTab:
         list_frame = ctk.CTkFrame(ligand_frame)
         list_frame.pack(fill="x", pady=5, padx=10)
         
-        ctk.CTkLabel(list_frame, text="Selected Ligands:").pack(anchor="w", pady=(5, 0), padx=5)
+        ctk.CTkLabel(list_frame, text="Selected Ligands:", font=ctk.CTkFont(size=14)).pack(anchor="w", pady=(5, 0), padx=5)
         
         # Create listbox with scrollbar
         list_container = ctk.CTkFrame(list_frame)
@@ -201,11 +225,12 @@ class DockingSetupTab:
         
         self.ligand_listbox = tk.Listbox(
             list_container, 
-            height=6,
+            height=8,
             bg='#343638',
             fg='white',
             selectbackground='#3b8ed0',
-            selectforeground='white'
+            selectforeground='white',
+            font=("Roboto", 12)
         )
         scrollbar = ttk.Scrollbar(list_container, orient="vertical")
         
@@ -224,7 +249,7 @@ class DockingSetupTab:
         title_label = ctk.CTkLabel(
             docking_frame, 
             text="Docking Parameters", 
-            font=ctk.CTkFont(size=16, weight="bold")
+            font=ctk.CTkFont(size=20, weight="bold")
         )
         title_label.pack(anchor="w", pady=(10, 5), padx=10)
         
@@ -232,7 +257,7 @@ class DockingSetupTab:
         mode_frame = ctk.CTkFrame(docking_frame, fg_color="transparent")
         mode_frame.pack(fill="x", pady=5, padx=10)
         
-        ctk.CTkLabel(mode_frame, text="Docking Mode:").pack(side="left")
+        ctk.CTkLabel(mode_frame, text="Docking Mode:", font=ctk.CTkFont(size=14)).pack(side="left")
         mode_combo = ctk.CTkComboBox(
             mode_frame,
             values=["Blind Docking", "Targeted Docking"],
@@ -256,7 +281,7 @@ class DockingSetupTab:
         engine_frame = ctk.CTkFrame(docking_frame, fg_color="transparent")
         engine_frame.pack(fill="x", pady=5, padx=10)
         
-        ctk.CTkLabel(engine_frame, text="Docking Engine:").pack(side="left")
+        ctk.CTkLabel(engine_frame, text="Docking Engine:", font=ctk.CTkFont(size=14)).pack(side="left")
         engine_combo = ctk.CTkComboBox(
             engine_frame,
             values=self.app.available_engines,
@@ -297,7 +322,7 @@ class DockingSetupTab:
         exh_frame = ctk.CTkFrame(docking_frame, fg_color="transparent")
         exh_frame.pack(fill="x", pady=5, padx=10)
         
-        ctk.CTkLabel(exh_frame, text="Exhaustiveness:").pack(side="left")
+        ctk.CTkLabel(exh_frame, text="Exhaustiveness:", font=ctk.CTkFont(size=14)).pack(side="left")
         ctk.CTkEntry(exh_frame, textvariable=self.app.exhaustiveness, width=80).pack(side="left", padx=5)
         
         ctk.CTkCheckBox(
@@ -427,7 +452,7 @@ class ResultsTab:
         self.title_label = ctk.CTkLabel(
             main_frame,
             text="Docking Results",
-            font=ctk.CTkFont(size=18, weight="bold")
+            font=ctk.CTkFont(size=22, weight="bold")
         )
         self.title_label.pack(anchor="w", pady=(0, 10))
         
@@ -439,7 +464,7 @@ class ResultsTab:
         self.initial_label = ctk.CTkLabel(
             self.results_frame,
             text="No docking results yet. Run a docking simulation to see results here.",
-            font=ctk.CTkFont(size=14)
+            font=ctk.CTkFont(size=16)
         )
         self.initial_label.pack(expand=True)
         
@@ -476,19 +501,24 @@ class ResultsTab:
         # Create treeview
         from tkinter import ttk
         
+        # Configure treeview style
+        style = ttk.Style()
+        style.configure("Treeview.Heading", font=('Roboto', 12, 'bold'))
+        style.configure("Treeview", font=('Roboto', 11), rowheight=25)
+        
         columns = ('mode', 'affinity', 'rmsd_lb', 'rmsd_ub')
-        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=12)
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=12)
         
         # Configure columns
-        tree.heading('mode', text='Mode')
-        tree.heading('affinity', text='Affinity (kcal/mol)')
-        tree.heading('rmsd_lb', text='RMSD L.B.')
-        tree.heading('rmsd_ub', text='RMSD U.B.')
+        self.tree.heading('mode', text='Mode')
+        self.tree.heading('affinity', text='Affinity (kcal/mol')
+        self.tree.heading('rmsd_lb', text='RMSD L.B.')
+        self.tree.heading('rmsd_ub', text='RMSD U.B.')
         
-        tree.column('mode', width=80, anchor=tk.CENTER)
-        tree.column('affinity', width=120, anchor=tk.CENTER)
-        tree.column('rmsd_lb', width=100, anchor=tk.CENTER)
-        tree.column('rmsd_ub', width=100, anchor=tk.CENTER)
+        self.tree.column('mode', width=80, anchor=tk.CENTER)
+        self.tree.column('affinity', width=120, anchor=tk.CENTER)
+        self.tree.column('rmsd_lb', width=100, anchor=tk.CENTER)
+        self.tree.column('rmsd_ub', width=100, anchor=tk.CENTER)
         
         # Populate data
         for score in results:
@@ -497,7 +527,7 @@ class ResultsTab:
             rmsd_lb = score.get('RMSD L.B.', '')
             rmsd_ub = score.get('RMSD U.B.', '')
             
-            tree.insert('', tk.END, values=(
+            self.tree.insert('', tk.END, values=(
                 score.get('Mode', ''),
                 f"{affinity:.2f}" if isinstance(affinity, (int, float)) else affinity,
                 f"{rmsd_lb:.2f}" if isinstance(rmsd_lb, (int, float)) else 'N/A',
@@ -505,10 +535,10 @@ class ResultsTab:
             ))
         
         # Add scrollbar
-        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscroll=scrollbar.set)
+        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscroll=scrollbar.set)
         
-        tree.pack(side="left", fill="both", expand=True)
+        self.tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
         
         # Show buttons
@@ -534,18 +564,18 @@ class ResultsTab:
         from tkinter import ttk
         
         columns = ('receptor', 'ligand', 'affinity', 'engine')
-        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=15)
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=15)
         
         # Configure columns
-        tree.heading('receptor', text='Receptor')
-        tree.heading('ligand', text='Ligand')
-        tree.heading('affinity', text='Best Affinity (kcal/mol)')
-        tree.heading('engine', text='Engine')
+        self.tree.heading('receptor', text='Receptor')
+        self.tree.heading('ligand', text='Ligand')
+        self.tree.heading('affinity', text='Best Affinity (kcal/mol)')
+        self.tree.heading('engine', text='Engine')
         
-        tree.column('receptor', width=150, anchor='w')
-        tree.column('ligand', width=300, anchor='w')
-        tree.column('affinity', width=150, anchor=tk.CENTER)
-        tree.column('engine', width=120, anchor=tk.CENTER)
+        self.tree.column('receptor', width=150, anchor='w')
+        self.tree.column('ligand', width=300, anchor='w')
+        self.tree.column('affinity', width=150, anchor=tk.CENTER)
+        self.tree.column('engine', width=120, anchor=tk.CENTER)
         
         # Populate data
         for result in summary_results:
@@ -553,7 +583,7 @@ class ResultsTab:
             if isinstance(affinity, (int, float)):
                 affinity = f"{affinity:.2f}"
             
-            tree.insert('', tk.END, values=(
+            self.tree.insert('', tk.END, values=(
                 result.get('Receptor', 'N/A'),
                 result['Ligand'],
                 affinity,
@@ -561,10 +591,10 @@ class ResultsTab:
             ))
         
         # Add scrollbar
-        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscroll=scrollbar.set)
+        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscroll=scrollbar.set)
         
-        tree.pack(side="left", fill="both", expand=True)
+        self.tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
         
         # Show buttons
@@ -599,6 +629,11 @@ class ResultsTab:
             messagebox.showwarning("Warning", "No results to save.")
             return
         
+        # Check for selection
+        selected_items = []
+        if hasattr(self, 'tree'):
+            selected_items = self.tree.selection()
+            
         filename = filedialog.asksaveasfilename(
             title="Save Results As",
             defaultextension=".csv",
@@ -612,24 +647,78 @@ class ResultsTab:
                     
                     if self.app.last_run_type == 'single' and self.app.last_results:
                         # Save single results
-                        writer.writerow(['Mode', 'Affinity (kcal/mol)', 'RMSD L.B.', 'RMSD U.B.', 'Engine'])
+                        writer.writerow(['Mode', 'Affinity (kcal/mol)', 'RMSD L.B.', 'RMSD U.B.', 'Engine', 'Receptor', 'Ligand'])
+                        
+                        receptor = os.path.basename(self.app.receptor_path.get())
+                        ligand = os.path.basename(self.app.ligand_library[0]) if self.app.ligand_library else "Unknown"
+                        
                         for result in self.app.last_results:
                             writer.writerow([
                                 result.get('Mode', ''),
                                 result.get('Affinity (kcal/mol)', ''),
                                 result.get('RMSD L.B.', ''),
                                 result.get('RMSD U.B.', ''),
-                                result.get('Engine', 'Vina')
+                                result.get('Engine', 'Vina'),
+                                receptor,
+                                ligand
                             ])
                     
                     elif self.app.last_run_type == 'batch' and self.app.batch_results_summary:
+                        # Determine which results to export
+                        results_to_export = []
+                        
+                        if selected_items:
+                            # Filter based on selection
+                            # We need to map tree items back to results
+                            # Tree items are in same order as summary list if we didn't sort
+                            # But user might have sorted? Treeview doesn't sort by default unless configured.
+                            # Assuming index matches for now as we just inserted them.
+                            
+                            # Get all items in tree to find indices
+                            all_items = self.tree.get_children()
+                            selected_indices = [all_items.index(item) for item in selected_items]
+                            
+                            # Get selected summary items
+                            selected_summary = [self.app.batch_results_summary[i] for i in selected_indices if i < len(self.app.batch_results_summary)]
+                            
+                            # Now find corresponding full results
+                            for summary in selected_summary:
+                                receptor = summary['Receptor']
+                                ligand = summary['Ligand']
+                                
+                                # Find all modes for this pair in full_batch_results
+                                modes = [r for r in self.app.full_batch_results 
+                                        if r['Receptor'] == receptor and r['Ligand'] == ligand]
+                                
+                                if modes:
+                                    results_to_export.extend(modes)
+                                else:
+                                    # Fallback if full results missing
+                                    results_to_export.append(summary)
+                        else:
+                            # Export all
+                            results_to_export = self.app.full_batch_results if self.app.full_batch_results else self.app.batch_results_summary
+
                         # Save batch results
-                        writer.writerow(['Ligand', 'Best Affinity (kcal/mol)', 'Engine'])
-                        for result in self.app.batch_results_summary:
+                        # Get all keys for header
+                        keys = ['Receptor', 'Ligand', 'Mode', 'Affinity (kcal/mol)', 'RMSD L.B.', 'RMSD U.B.', 'Engine', 'OutputFile']
+                        writer.writerow(keys)
+                        
+                        for result in results_to_export:
+                            # Handle affinity key variation
+                            affinity = result.get('Affinity (kcal/mol)')
+                            if affinity is None:
+                                affinity = result.get('Best Affinity (kcal/mol)')
+                                
                             writer.writerow([
-                                result['Ligand'],
-                                result.get('Best Affinity (kcal/mol)', ''),
-                                result.get('Engine', 'Vina')
+                                result.get('Receptor', ''),
+                                result.get('Ligand', ''),
+                                result.get('Mode', ''),
+                                affinity,
+                                result.get('RMSD L.B.', ''),
+                                result.get('RMSD U.B.', ''),
+                                result.get('Engine', 'Vina'),
+                                result.get('OutputFile', '')
                             ])
                 
                 messagebox.showinfo("Success", f"Results saved to {filename}")
@@ -652,12 +741,12 @@ class VisualizationTab:
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
         
         # Title
-        title_label = ctk.CTkLabel(
+        self.title_label = ctk.CTkLabel(
             main_frame,
             text="Results Visualization",
-            font=ctk.CTkFont(size=18, weight="bold")
+            font=ctk.CTkFont(size=22, weight="bold")
         )
-        title_label.pack(anchor="w", pady=(0, 10))
+        self.title_label.pack(anchor="w", pady=(0, 10))
         
         # Content frame
         content_frame = ctk.CTkFrame(main_frame)
@@ -668,7 +757,7 @@ class VisualizationTab:
             content_frame,
             text="Visualization options will appear here after docking.\n\n"
                  "You can visualize single docking results or browse batch results.",
-            font=ctk.CTkFont(size=14),
+            font=ctk.CTkFont(size=16),
             justify="left"
         )
         self.initial_label.pack(expand=True)

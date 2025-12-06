@@ -5,6 +5,7 @@ import subprocess
 from typing import Dict, Any, Optional
 import shutil
 import glob
+from utils.paths import get_resource_path
 
 
 
@@ -145,10 +146,27 @@ class ConfigManager:
         if sys.platform == 'win32':
             detected_path = self._detect_executable_path(program)
             if detected_path:
-                # Optional: Update config with detected path so we don't search every time
-                # But for now just return it to be safe and side-effect free in getter
                 return detected_path
-                
+        elif sys.platform.startswith('linux'):
+             # On Linux, prioritize standard install locations
+             # This fixes "Command not found" in Colab where PATH might be tricky
+             standard_paths = [
+                 f"/usr/bin/{program}",
+                 f"/usr/local/bin/{program}",
+                 f"/opt/{program}/bin/{program}"
+             ]
+             for p in standard_paths:
+                 if os.path.exists(p):
+                     return p # Return absolute path immediately
+             
+             # If not found in standard locations, try shutil.which
+             which_path = shutil.which(program)
+             if which_path:
+                 return which_path
+                 
+             # Last resort: return program and hope it's in PATH
+             return program
+
         return path
     
     def _detect_executable_path(self, program: str) -> Optional[str]:
@@ -194,12 +212,29 @@ class ConfigManager:
                 if matches:
                     return sorted(matches)[-1]
                     
-        elif program in ["smina", "gnina", "qvina", "ad4", "rdock", "ledock", "vina_gpu", "plants"]:
-            # Generic search in common locations or bin folder
+        elif program == "autodock_gpu":
+            # Map autodock_gpu to vina_gpu.exe if not found as is
+            bundled_bin = get_resource_path("bin")
             search_patterns = [
-                f"bin\\{program}.bat",  # Check for wrapper scripts first
-                f"bin\\{program}.exe",
-                f"bin\\{program}_win32.exe",
+                os.path.join(bundled_bin, "vina_gpu.exe"),
+                os.path.join(bundled_bin, "autodock_gpu.exe"),
+                "vina_gpu.exe" # In check PATH
+            ]
+            for pattern in search_patterns:
+                matches = glob.glob(pattern)
+                if matches:
+                    return matches[0]
+
+        elif program in ["smina", "gnina", "qvina", "ad4", "rdock", "ledock", "vina_gpu", "plants", "autodock_gpu"]:
+            # Generic search in common locations or bin folder
+            # Use get_resource_path to find bundled binaries
+            bundled_bin = get_resource_path("bin")
+            
+            search_patterns = [
+                os.path.join(bundled_bin, f"{program}.bat"),  # Check for wrapper scripts first
+                os.path.join(bundled_bin, f"{program}.exe"),
+                os.path.join(bundled_bin, f"{program}_win32.exe"),
+                os.path.join(bundled_bin, program, f"{program}.exe"), # Nested folder
                 f"tools\\{program}.exe",
                 f"C:\\Program Files\\{program}*\\{program}.exe",
                 f"C:\\Program Files (x86)\\{program}*\\{program}.exe"
@@ -207,7 +242,8 @@ class ConfigManager:
             
             # Specific check for LeDock
             if program == "ledock":
-                search_patterns.insert(2, f"bin\\ledock\\LeDock.exe")
+                search_patterns.insert(2, os.path.join(bundled_bin, "ledock", "LeDock.exe"))
+                
             for pattern in search_patterns:
                 matches = glob.glob(pattern)
                 if matches:

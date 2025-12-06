@@ -1,0 +1,24 @@
+{
+    "project_info": {
+        "name": "TestProject_1765008683",
+        "created": "2025-12-06T13:41:23.043139",
+        "version": "1.0",
+        "simdock_version": "3.1",
+        "modified": "2025-12-06T13:41:23.083710"
+    },
+    "files": {
+        "receptors": [
+            {
+                "name": "test.pdb",
+                "path": "receptors\\test.pdb",
+                "added": "2025-12-06T13:41:23.083178",
+                "file_size": 22
+            }
+        ],
+        "ligands": [],
+        "results": []
+    },
+    "docking_sessions": [],
+    "settings": {},
+    "metadata": {}
+}

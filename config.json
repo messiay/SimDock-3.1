@@ -1,7 +1,8 @@
 {
     "executables": {
-        "obabel": "obabel",
+        "obabel": "C:\\Users\\user\\Miniconda3\\Library\\bin\\obabel.exe",
         "vina": "vina",
+        "autodock_gpu": "vina_gpu.exe",
         "chimerax": "C:\\Program Files\\ChimeraX 1.10.1\\bin\\ChimeraX.exe",
         "vmd": "vmd"
     },
@@ -9,6 +10,7 @@
         "windows": {
             "obabel": "obabel",
             "vina": "vina",
+            "autodock_gpu": "vina_gpu.exe",
             "chimerax": "C:\\Program Files\\ChimeraX 1.10.1\\bin\\ChimeraX.exe",
             "vmd": "vmd",
             "create_no_window": true

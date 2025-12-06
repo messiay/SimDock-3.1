@@ -1,0 +1,83 @@
+{
+    "last_run_type": "single",
+    "receptor_pdbqt_path": "C:\\Users\\user\\OneDrive\\Desktop\\simdock_pro 3.1 - Copy\\SimDock_Projects\\TestVerify_20251206_164729_20251206_164730_19c51383\\docking_runs\\docking_session_20251206_164754_1f0841b3\\receptor.pdbqt",
+    "ligand_pdbqt_path": "C:\\Users\\user\\OneDrive\\Desktop\\simdock_pro 3.1 - Copy\\SimDock_Projects\\TestVerify_20251206_164729_20251206_164730_19c51383\\receptors\\ligand.pdbqt",
+    "single_docking_output_path": "C:\\Users\\user\\OneDrive\\Desktop\\simdock_pro 3.1 - Copy\\SimDock_Projects\\TestVerify_20251206_164729_20251206_164730_19c51383\\docking_runs\\docking_session_20251206_164754_1f0841b3\\out_ligand.pdbqt",
+    "grid_center": [
+        0.602,
+        -0.048,
+        -0.201
+    ],
+    "grid_size": [
+        20.0,
+        20.0,
+        20.0
+    ],
+    "exhaustiveness": 8,
+    "last_results": [
+        {
+            "Mode": 1,
+            "Affinity (kcal/mol)": -0.0,
+            "RMSD L.B.": 0.0,
+            "RMSD U.B.": 0.0,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 2,
+            "Affinity (kcal/mol)": -0.0,
+            "RMSD L.B.": 12.181,
+            "RMSD U.B.": 13.668,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 3,
+            "Affinity (kcal/mol)": -0.0,
+            "RMSD L.B.": 5.816,
+            "RMSD U.B.": 7.236,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 4,
+            "Affinity (kcal/mol)": -0.0,
+            "RMSD L.B.": 7.834,
+            "RMSD U.B.": 10.382,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 5,
+            "Affinity (kcal/mol)": 0.0,
+            "RMSD L.B.": 6.832,
+            "RMSD U.B.": 8.863,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 6,
+            "Affinity (kcal/mol)": 0.0,
+            "RMSD L.B.": 8.609,
+            "RMSD U.B.": 9.948,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 7,
+            "Affinity (kcal/mol)": 0.0,
+            "RMSD L.B.": 6.51,
+            "RMSD U.B.": 8.411,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 8,
+            "Affinity (kcal/mol)": 0.0,
+            "RMSD L.B.": 12.025,
+            "RMSD U.B.": 13.228,
+            "Engine": "AutoDock Vina"
+        },
+        {
+            "Mode": 9,
+            "Affinity (kcal/mol)": 0.0,
+            "RMSD L.B.": 5.943,
+            "RMSD U.B.": 7.234,
+            "Engine": "AutoDock Vina"
+        }
+    ],
+    "engine": "vina"
+}

@@ -1,0 +1,42 @@
+{
+    "project_info": {
+        "name": "Test_Project_1765022162",
+        "created": "2025-12-06T17:26:02.569211",
+        "version": "1.0",
+        "simdock_version": "3.1",
+        "modified": "2025-12-06T17:26:05.434274"
+    },
+    "files": {
+        "receptors": [
+            {
+                "name": "3O96 6441419 - DOCKED.pdb",
+                "path": "receptors\\3O96 6441419 - DOCKED.pdb",
+                "added": "2025-12-06T17:26:03.845763",
+                "file_size": 249002
+            },
+            {
+                "name": "3O96 6441419 - DOCKED_receptor.pdbqt",
+                "path": "receptors\\3O96 6441419 - DOCKED_receptor.pdbqt",
+                "added": "2025-12-06T17:26:04.865521",
+                "file_size": 247500
+            },
+            {
+                "name": "methotrexate.pdb",
+                "path": "receptors\\methotrexate.pdb",
+                "added": "2025-12-06T17:26:05.239719",
+                "file_size": 4524
+            },
+            {
+                "name": "methotrexate_receptor.pdbqt",
+                "path": "receptors\\methotrexate_receptor.pdbqt",
+                "added": "2025-12-06T17:26:05.434274",
+                "file_size": 2971
+            }
+        ],
+        "ligands": [],
+        "results": []
+    },
+    "docking_sessions": [],
+    "settings": {},
+    "metadata": {}
+}

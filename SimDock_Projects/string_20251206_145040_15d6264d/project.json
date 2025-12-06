@@ -1,0 +1,31 @@
+{
+    "project_info": {
+        "name": "string",
+        "created": "2025-12-06T14:50:40.032637",
+        "version": "1.0",
+        "simdock_version": "3.1",
+        "modified": "2025-12-06T14:56:57.940147"
+    },
+    "files": {
+        "receptors": [
+            {
+                "name": "3O96 6441419 - DOCKED.pdb",
+                "path": "receptors\\3O96 6441419 - DOCKED.pdb",
+                "added": "2025-12-06T14:54:52.513488",
+                "file_size": 249002
+            }
+        ],
+        "ligands": [
+            {
+                "name": "methotrexate.sdf",
+                "path": "ligands\\methotrexate.sdf",
+                "added": "2025-12-06T14:56:57.940147",
+                "file_size": 8328
+            }
+        ],
+        "results": []
+    },
+    "docking_sessions": [],
+    "settings": {},
+    "metadata": {}
+}

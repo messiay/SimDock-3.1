@@ -190,6 +190,12 @@ class VinaLikeEngine(BaseDockingEngine):
                       size: Tuple[float, float, float],
                       exhaustiveness: int, kwargs: Dict) -> List[str]:
         """Build the command line arguments."""
+        
+        # Ensure output directory exists (Engine-level hardening)
+        out_path = Path(out)
+        if not out_path.parent.exists():
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            
         cx, cy, cz = center
         sx, sy, sz = size
         
@@ -263,6 +269,163 @@ class VinaLikeEngine(BaseDockingEngine):
         return True
 
 
+
+class AutoDockGPUEngine(BaseDockingEngine):
+    """
+    Engine for AutoDock-GPU.
+    Supports high-performance docking on GPU-enabled systems.
+    """
+    
+    def __init__(self, executable_path: str = None, config_manager=None, file_manager=None):
+        super().__init__(executable_path, config_manager, file_manager)
+        if not self.executable_path:
+             self.executable_path = self._get_executable_path()
+
+    def get_name(self) -> str:
+        return "AutoDock-GPU"
+        
+    def _get_executable_path(self) -> str:
+        return self.config_manager.get_executable_path("autodock_gpu") or "vina_gpu"
+        
+    def get_version(self) -> str:
+        try:
+            # AutoDock-GPU often outputs version info on simple execution or --version
+            result = run_command([self.executable_path, "--version"])
+            if result:
+                return result.stdout.strip().split('\n')[0]
+            return "AutoDock-GPU (Unknown Version)"
+        except:
+            return "AutoDock-GPU"
+
+    def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
+                   center: Tuple[float, float, float], size: Tuple[float, float, float],
+                   exhaustiveness: int = 8, cwd: str = None, **kwargs) -> Dict[str, Any]:
+        """
+        Run AutoDock-GPU docking.
+        Note: AutoDock-GPU arguments can differ from Vina. 
+        It often requires a .fld file or specific command line flags.
+        For this implementation, we assume the 'vina_gpu' variant which mimics Vina syntax,
+        or we adapt to standard AutoDock-GPU flags.
+        """
+        
+        # Modern 'vina_gpu' wrappers often support Vina CLI. 
+        # However, standard AutoDock-GPU uses -filelist, -nrun, etc.
+        # We will assume a Vina-compatible wrapper if it's named 'vina_gpu', 
+        # otherwise we might need a specific .fld generator.
+        # Based on the user's bin/vina_gpu.exe, this is likely a Vina-drop-in replacement.
+        
+        # Ensure we run from the bin directory so it finds Kernel2_Opt.bin
+        bin_dir = os.path.dirname(self.executable_path)
+        
+        # Ensure all paths are absolute since we are changing CWD
+        receptor_abs = os.path.abspath(receptor_path)
+        ligand_abs = os.path.abspath(ligand_path)
+        output_abs = os.path.abspath(output_path)
+        
+        command = self._build_command(
+            receptor_abs, ligand_abs, output_abs,
+            center, size, exhaustiveness, kwargs
+        )
+        
+        # Override cwd to be the bin directory
+        # This is critical for vina_gpu to load its kernel file
+        # Run command
+        # AutoDock-GPU usually prints to stdout.
+        # We need to be careful with timeout as GPU execution can vary.
+        result = run_command(command, cwd=bin_dir, timeout=kwargs.get('timeout', 300))
+        
+        # Check if output file exists
+        if Path(output_path).exists():
+            scores = self.parse_output(result.stdout) if result else []
+            return {
+                'success': True,
+                'engine': self.get_name(),
+                'scores': scores,
+                'output_file': output_path,
+                'log': result.stdout if result else "",
+                'error': result.stderr if result else ""
+            }
+        else:
+            # Check for common errors in stderr even if we didn't crash
+            error_msg = result.stderr if result else "Unknown error"
+            if "cudaError" in error_msg or "no CUDA-capable" in error_msg:
+                error_msg = f"GPU Error: {error_msg}"
+                
+            return {
+                'success': False,
+                'engine': self.get_name(),
+                'error': f'Docking failed - no output file generated. {error_msg}',
+                'log': result.stdout if result else "",
+                'error_log': result.stderr if result else ""
+            }
+
+    def _build_command(self, receptor: str, ligand: str, out: str,
+                      center: Tuple[float, float, float], 
+                      size: Tuple[float, float, float],
+                      exhaustiveness: int, kwargs: Dict) -> List[str]:
+        
+        cx, cy, cz = center
+        sx, sy, sz = size
+        
+        # Assuming Vina-like arguments for vina_gpu.exe
+        command = [
+            self.executable_path,
+            "--receptor", str(receptor),
+            "--ligand", str(ligand),
+            "--out", str(out),
+            "--center_x", f"{cx:.3f}",
+            "--center_y", f"{cy:.3f}", 
+            "--center_z", f"{cz:.3f}",
+            "--size_x", f"{sx:.3f}",
+            "--size_y", f"{sy:.3f}",
+            "--size_z", f"{sz:.3f}",
+            "--search_depth", str(exhaustiveness), # Mapped from exhaustiveness to search_depth
+            "--thread", "1000" # Reduced from 8000 for better compatibility with older GPUs (like M1200)
+        ]
+        
+        # AutoDock-GPU specific: thread/block count? 
+        # Leaving as defaults for now.
+        
+        return command
+
+    def parse_output(self, output_content: str) -> List[Dict[str, Any]]:
+        # Vina-GPU output parsing (similar to Vina)
+        scores = []
+        start_parsing = False
+        
+        for line in output_content.splitlines():
+            line = line.strip()
+            # Standard Vina table header check
+            if "mode |" in line and "affinity" in line:
+                start_parsing = True
+                continue
+            if "----+" in line:
+                start_parsing = True
+                continue
+                
+            if start_parsing and line:
+                parts = line.split()
+                # AutoDock-GPU/Vina-GPU sometimes has different column spacing
+                # Typically: mode | affinity | dist from best mode | ...
+                if len(parts) >= 2 and parts[0].isdigit():
+                    try:
+                        scores.append({
+                            'Mode': int(parts[0]),
+                            'Affinity (kcal/mol)': float(parts[1]),
+                            'RMSD L.B.': float(parts[2]) if len(parts)>2 else 0.0,
+                            'RMSD U.B.': float(parts[3]) if len(parts)>3 else 0.0,
+                            'Engine': self.get_name()
+                        })
+                    except:
+                        continue
+        return scores
+
+    def validate_parameters(self, center: Tuple[float, float, float],
+                          size: Tuple[float, float, float]) -> bool:
+        # Basic validation
+        return all(x is not None for x in center) and all(x > 0 for x in size)
+
+
 class VinaEngine(VinaLikeEngine):
     """AutoDock Vina docking engine."""
     def get_name(self) -> str:
@@ -304,8 +467,45 @@ class GninaEngine(VinaLikeEngine):
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
                    exhaustiveness: int = 8, **kwargs) -> Dict[str, Any]:
-        """Run Gnina docking via WSL."""
+        """Run Gnina docking."""
         
+        # Check if we are using a native Windows binary
+        is_native_windows = self.executable_path and self.executable_path.endswith('.exe') and os.path.exists(self.executable_path)
+        
+        if is_native_windows:
+             # Use Vina-like command building for native binary
+             # Gnina supports most Vina arguments
+             command = self._build_command(
+                receptor_path, ligand_path, output_path,
+                center, size, exhaustiveness, kwargs
+            )
+             # Add Gnina specific scoring if needed
+             if 'cnn_scoring' in kwargs:
+                 command.extend(["--cnn_scoring", str(kwargs['cnn_scoring'])])
+             else:
+                 command.extend(["--cnn_scoring", "rescore"])
+
+             result = run_command(command)
+             
+             if result and Path(output_path).exists():
+                scores = self.parse_output(result.stdout)
+                return {
+                    'success': True,
+                    'engine': self.get_name(),
+                    'scores': scores,
+                    'output_file': output_path,
+                    'log': result.stdout,
+                    'error': result.stderr
+                }
+             else:
+                return {
+                    'success': False,
+                    'engine': self.get_name(),
+                    'error': 'Gnina docking failed - no output file generated',
+                    'log': result.stdout if result else '',
+                    'error_log': result.stderr if result else ''
+                }
+
         # Check for WSL
         try:
             subprocess.run(["wsl", "echo", "test"], capture_output=True, check=True)
@@ -321,7 +521,8 @@ class GninaEngine(VinaLikeEngine):
         # Convert paths to WSL format
         def to_wsl_path(win_path):
             drive, path = os.path.splitdrive(os.path.abspath(win_path))
-            return f"/mnt/{drive.lower().strip(':')}{path.replace('\\', '/')}"
+            p = path.replace('\\', '/')
+            return f"/mnt/{drive.lower().strip(':')}{p}"
 
         wsl_receptor = to_wsl_path(receptor_path)
         wsl_ligand = to_wsl_path(ligand_path)
@@ -344,7 +545,8 @@ class GninaEngine(VinaLikeEngine):
             "--size_y", f"{sy:.3f}",
             "--size_z", f"{sz:.3f}",
             "--exhaustiveness", str(exhaustiveness),
-            "--cnn_scoring", "rescore"
+            "--cnn_scoring", "rescore",
+            "--device", "cpu"
         ]
         
         if 'num_modes' in kwargs:
@@ -495,17 +697,27 @@ class RDockEngine(BaseDockingEngine):
             # 3. Convert paths to WSL
             def to_wsl_path(win_path):
                 drive, path = os.path.splitdrive(os.path.abspath(win_path))
-                return f"/mnt/{drive.lower().strip(':')}{path.replace('\\', '/')}"
+                p = path.replace('\\', '/')
+                return f"/mnt/{drive.lower().strip(':')}{p}"
 
             wsl_temp_dir = to_wsl_path(temp_dir)
             
             # 4. Run rbcavity (Cavity generation)
             # Create a shell script to avoid quoting issues
+            # We explicitly add miniconda bin to PATH and use full paths
             rbcavity_script_content = f"""#!/bin/bash
-export PATH="$PATH:/root/miniconda3/bin"
+export PATH="$PATH:/root/miniconda3/bin:/usr/local/bin"
 export RBT_ROOT="/root/rdock"
 cd {wsl_temp_dir}
-/root/miniconda3/bin/rbcavity -r dock.prm -was
+# Try both implicit and explicit paths
+if command -v rbcavity &> /dev/null; then
+    rbcavity -r dock.prm -was
+elif [ -f "/root/miniconda3/bin/rbcavity" ]; then
+    /root/miniconda3/bin/rbcavity -r dock.prm -was
+else
+    echo "Error: rbcavity not found in PATH or /root/miniconda3/bin"
+    exit 1
+fi
 """
             rbcavity_script_path = os.path.join(temp_dir, "run_rbcavity.sh")
             with open(rbcavity_script_path, "w", newline='\n') as f:
@@ -533,7 +745,7 @@ cd {wsl_temp_dir}
             num_runs = kwargs.get('num_modes', 10)
             
             rbdock_script_content = f"""#!/bin/bash
-export PATH="$PATH:/root/miniconda3/bin"
+export PATH="$PATH:/root/miniconda3/bin:/usr/local/bin"
 export RBT_ROOT="/root/rdock"
 cd {wsl_temp_dir}
 /root/miniconda3/bin/rbdock -r dock.prm -p dock.prm -n {num_runs} -i ligand.sd -o output
@@ -711,11 +923,13 @@ class LeDockEngine(BaseDockingEngine):
                 
                 # Convert binary path to WSL path
                 drive, path = os.path.splitdrive(win_linux_binary)
-                wsl_binary = f"/mnt/{drive.lower().strip(':')}{path.replace('\\', '/')}"
+                p = path.replace('\\', '/')
+                wsl_binary = f"/mnt/{drive.lower().strip(':')}{p}"
                 
                 # Convert temp_dir to WSL path (e.g. C:\Users -> /mnt/c/Users)
                 drive, path = os.path.splitdrive(temp_dir)
-                wsl_temp_dir = f"/mnt/{drive.lower().strip(':')}{path.replace('\\', '/')}"
+                p_temp = path.replace('\\', '/')
+                wsl_temp_dir = f"/mnt/{drive.lower().strip(':')}{p_temp}"
                 
                 # Use --cd to ensure we start in the correct directory
                 # This is more reliable than relying on subprocess cwd propagation
@@ -846,6 +1060,8 @@ class DockingEngineFactory:
     def create_engine(engine_type: str, executable_path: str = None) -> BaseDockingEngine:
         if engine_type == "vina":
             return VinaEngine(executable_path)
+        elif engine_type == "autodock_gpu":
+             return AutoDockGPUEngine(executable_path)
         elif engine_type == "smina":
             return SminaEngine(executable_path)
         elif engine_type == "gnina":
@@ -868,6 +1084,7 @@ class DockingEngineFactory:
     def get_available_engines() -> List[Dict[str, str]]:
         return [
             {"id": "vina", "name": "AutoDock Vina", "description": "Standard Vina docking engine"},
+            {"id": "autodock_gpu", "name": "AutoDock-GPU", "description": "High-performance GPU docking"},
             {"id": "smina", "name": "Smina", "description": "Vina fork with better scoring/minimization"},
             {"id": "gnina", "name": "Gnina", "description": "Deep learning based scoring (Requires WSL)"},
             {"id": "qvina", "name": "QuickVina 2", "description": "Accelerated Vina"},
@@ -910,6 +1127,7 @@ class DockingEngineFactory:
         """Get description for each docking engine."""
         descriptions = {
             "vina": "AutoDock Vina - The industry standard for open-source docking.",
+            "autodock_gpu": "AutoDock-GPU - Accelerated docking using OpenCL/Cuda.",
             "smina": "Smina - A fork of Vina with better scoring and customizability.",
             "gnina": "Gnina - Deep learning-powered docking (CNN scoring).",
             "qvina": "QuickVina - Optimized for speed (up to 20x faster).",

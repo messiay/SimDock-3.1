@@ -4,6 +4,7 @@ import uuid
 from typing import Dict, List, Any, Optional, Union
 from datetime import datetime
 from pathlib import Path
+from .database_manager import DatabaseManager
 
 
 class ProjectManager:
@@ -15,6 +16,7 @@ class ProjectManager:
     def __init__(self):
         self.current_project_path: Optional[Path] = None
         self.project_data: Dict[str, Any] = {}
+        self.db_manager: Optional[DatabaseManager] = None
     
     def create_new_project(self, project_name: str, base_directory: Union[str, Path]) -> str:
         """
@@ -72,6 +74,9 @@ class ProjectManager:
             self.current_project_path = project_path
             self._save_project_file()
             
+            # Initialize database
+            self.db_manager = DatabaseManager(project_path / 'project.db')
+            
             return str(project_path)
             
         except Exception as e:
@@ -109,6 +114,9 @@ class ProjectManager:
             # Update paths to be absolute
             self._update_paths_to_absolute()
             
+            # Initialize database
+            self.db_manager = DatabaseManager(project_path_obj / 'project.db')
+            
             return self.project_data
             
         except Exception as e:
@@ -139,16 +147,12 @@ class ProjectManager:
     def add_receptor(self, receptor_path: Union[str, Path], copy_file: bool = True) -> str:
         """
         Add a receptor file to the project.
-        
-        Args:
-            receptor_path: Path to receptor file
-            copy_file: Whether to copy the file to project folder
-            
-        Returns:
-            Path to receptor file in project (relative or absolute) as string
         """
         if not self.current_project_path:
             raise Exception("No project loaded")
+            
+        # [SAFETY] Reload project data from disk to minimize race conditions with other API threads
+        self.load_project(self.current_project_path)
         
         try:
             receptor_path_obj = Path(receptor_path)
@@ -170,11 +174,10 @@ class ProjectManager:
                 'file_size': stored_path.stat().st_size
             }
             
-            # Atomic update: append to list only if everything else succeeded
-            # In a real DB this would be a transaction, here we just append at the end
+            # Atomic update: append to list
             self.project_data['files']['receptors'].append(receptor_info)
             
-            # Save immediately to persist changes
+            # Save immediately
             self.save_project()
             
             return str(stored_path)
@@ -185,18 +188,14 @@ class ProjectManager:
     def add_ligands(self, ligand_paths: List[Union[str, Path]], copy_files: bool = True) -> List[str]:
         """
         Add multiple ligand files to the project.
-        
-        Args:
-            ligand_paths: List of paths to ligand files
-            copy_files: Whether to copy files to project folder
-            
-        Returns:
-            List of paths to ligand files in project as strings
         """
         if not self.current_project_path:
             raise Exception("No project loaded")
+            
+        # [SAFETY] Reload project data from disk
+        self.load_project(self.current_project_path)
         
-        # Keep track of added ligands to rollback if needed (simple rollback)
+        # Keep track of added ligands to rollback if needed
         added_indices = []
         
         try:
@@ -226,7 +225,7 @@ class ProjectManager:
                 new_ligand_infos.append(ligand_info)
                 project_ligand_paths.append(str(stored_path))
             
-            # Atomic-like update: extend list only after all file ops succeeded
+            # Atomic-like update
             start_index = len(self.project_data['files']['ligands'])
             self.project_data['files']['ligands'].extend(new_ligand_infos)
             
@@ -235,7 +234,6 @@ class ProjectManager:
                 self.save_project()
             except Exception as save_error:
                 # Rollback in-memory changes if save fails
-                # We slice back to original length
                 self.project_data['files']['ligands'] = self.project_data['files']['ligands'][:start_index]
                 raise save_error
             
@@ -247,15 +245,12 @@ class ProjectManager:
     def save_docking_session(self, session_data: Dict[str, Any]) -> str:
         """
         Save a docking session to the project.
-        
-        Args:
-            session_data: Docking session data
-            
-        Returns:
-            Path to saved session file as string
         """
         if not self.current_project_path:
             raise Exception("No project loaded")
+            
+        # [SAFETY] Reload project data from disk
+        self.load_project(self.current_project_path)
         
         try:
             # Create session ID and timestamp
@@ -319,6 +314,14 @@ class ProjectManager:
             
             self.project_data['docking_sessions'].append(session_info)
             self.save_project()
+            
+            # Save to database
+            if self.db_manager:
+                try:
+                    self.db_manager.save_session(session_data, str(self.current_project_path))
+                except Exception as db_error:
+                    # Log error but don't fail the whole operation if DB save fails
+                    print(f"Warning: Failed to save session to database: {db_error}")
             
             return str(session_file)
             

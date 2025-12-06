@@ -77,10 +77,13 @@ class FileProcessor:
         file_ext = os.path.splitext(file_path)[1][1:]
         
         command = [OBABEL_PATH, "-i", file_ext, file_path, "-o", "pdb", "-O", temp_pdb]
-        run_command(command)
+        result = run_command(command)
         
+        if result.returncode != 0:
+            raise RuntimeError(f"OpenBabel conversion failed: {result.stderr.strip() if result.stderr else 'Unknown error'}")
+
         if not os.path.exists(temp_pdb):
-            return None
+            raise FileNotFoundError("OpenBabel failed to generate PDB file.")
             
         coords = []
         try:

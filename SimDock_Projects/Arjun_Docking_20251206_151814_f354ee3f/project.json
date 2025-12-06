@@ -1,0 +1,16 @@
+{
+    "project_info": {
+        "name": "Arjun_Docking",
+        "created": "2025-12-06T15:18:14.401617",
+        "version": "1.0",
+        "simdock_version": "3.1"
+    },
+    "files": {
+        "receptors": [],
+        "ligands": [],
+        "results": []
+    },
+    "docking_sessions": [],
+    "settings": {},
+    "metadata": {}
+}
