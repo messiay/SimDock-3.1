@@ -1,12 +1,14 @@
+
 import zipfile
+import os
 
 zip_path = "bin/qvina_repo.zip"
 
-with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-    found = False
-    for file in zip_ref.namelist():
-        if file.endswith(".exe"):
-            print(file)
-            found = True
-    if not found:
-        print("No .exe files found in zip.")
+if os.path.exists(zip_path):
+    print(f"Listing contents of {zip_path}:")
+    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+        for file in zip_ref.namelist():
+            if "exe" in file:
+                print(file)
+else:
+    print(f"File not found: {zip_path}")

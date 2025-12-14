@@ -441,6 +441,10 @@ class ResultsTab:
     def __init__(self, parent, app):
         self.parent = parent
         self.app = app
+        self.current_page = 0
+        self.page_size = 50
+        self.current_data = [] # Stores full dataset
+        self.total_pages = 0
         self._setup_ui()
     
     def _setup_ui(self):
@@ -468,6 +472,18 @@ class ResultsTab:
         )
         self.initial_label.pack(expand=True)
         
+        # [PAGINATION] Pagination Controls Frame (Below results, above actions)
+        self.pagination_frame = ctk.CTkFrame(main_frame, fg_color="transparent", height=30)
+        
+        self.btn_prev = ctk.CTkButton(self.pagination_frame, text="< Prev", width=60, command=self._prev_page, state="disabled")
+        self.btn_prev.pack(side="left", padx=5)
+        
+        self.lbl_page = ctk.CTkLabel(self.pagination_frame, text="Page 1 of 1")
+        self.lbl_page.pack(side="left", padx=10)
+        
+        self.btn_next = ctk.CTkButton(self.pagination_frame, text="Next >", width=60, command=self._next_page, state="disabled")
+        self.btn_next.pack(side="left", padx=5)
+        
         # Buttons frame (initially hidden)
         self.button_frame = ctk.CTkFrame(main_frame)
         
@@ -484,11 +500,36 @@ class ResultsTab:
             command=self._save_results,
             width=120
         )
+        
+    def _clear_results(self):
+        """Clear existing results from the view."""
+        self.initial_label.pack_forget()
+        self.pagination_frame.pack_forget()
+        self.button_frame.pack_forget()
+        
+        # Destroy all children of results_frame EXCEPT initial_label 
+        # (Wait, initial_label is child of results_frame?)
+        # Yes: self.initial_label = ctk.CTkLabel(self.results_frame, ...)
+        
+        # Safer: Just destroy all children of results_frame and recreate initial_label if needed?
+        # Or iterate and destroy frames
+        for widget in self.results_frame.winfo_children():
+            if widget != self.initial_label:
+                widget.destroy()
+
+    def _show_message(self, message: str):
+        """Show a message in the results area."""
+        self._clear_results()
+        self.initial_label.configure(text=message)
+        self.initial_label.pack(expand=True)
     
     def show_single_results(self, results: List[Dict]):
         """Show single docking results."""
         self._clear_results()
         self.title_label.configure(text="Single Docking Results")
+        
+        # Hide pagination for single results (usually small)
+        self.pagination_frame.pack_forget()
         
         if not results:
             self._show_message("No results to display.")
@@ -545,40 +586,73 @@ class ResultsTab:
         self._show_buttons()
     
     def show_batch_results(self, summary_results: List[Dict], full_results: List[Dict]):
-        """Show batch docking results."""
+        """Show batch docking results with pagination."""
         self._clear_results()
         self.title_label.configure(text=f"Batch Docking Results ({len(summary_results)} ligands)")
         
         if not summary_results:
             self._show_message("No results to display.")
             return
+            
+        # [PAGINATION] Initialize data
+        self.current_data = summary_results
+        self.current_page = 0
+        from math import ceil
+        self.total_pages = ceil(len(summary_results) / self.page_size)
         
-        # Create results table
+        # Establish TreeView structure ONE TIME
         tree_frame = ctk.CTkFrame(self.results_frame)
         tree_frame.pack(fill="both", expand=True, padx=5, pady=5)
         
-        # Create treeview
         from tkinter import ttk
-        
-        # Create treeview
-        from tkinter import ttk
-        
-        columns = ('receptor', 'ligand', 'affinity', 'engine')
+        columns = ('receptor', 'ligand', 'affinity', 'engine', 'status', 'message')
         self.tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=15)
         
-        # Configure columns
         self.tree.heading('receptor', text='Receptor')
         self.tree.heading('ligand', text='Ligand')
         self.tree.heading('affinity', text='Best Affinity (kcal/mol)')
         self.tree.heading('engine', text='Engine')
+        self.tree.heading('status', text='Status')
+        self.tree.heading('message', text='Message')
         
-        self.tree.column('receptor', width=150, anchor='w')
-        self.tree.column('ligand', width=300, anchor='w')
-        self.tree.column('affinity', width=150, anchor=tk.CENTER)
-        self.tree.column('engine', width=120, anchor=tk.CENTER)
+        self.tree.column('receptor', width=120, anchor='w')
+        self.tree.column('ligand', width=150, anchor='w')
+        self.tree.column('affinity', width=100, anchor=tk.CENTER)
+        self.tree.column('engine', width=80, anchor=tk.CENTER)
+        self.tree.column('status', width=80, anchor=tk.CENTER)
+        self.tree.column('message', width=250, anchor='w')
         
-        # Populate data
-        for result in summary_results:
+        # Scrollbar
+        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscroll=scrollbar.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        # [PAGINATION] Show controls if needed
+        if self.total_pages > 1:
+            self.pagination_frame.pack(pady=5, before=self.button_frame) # Ensure it's above action buttons
+        else:
+            self.pagination_frame.pack_forget()
+            
+        # Render initial page
+        self._update_table()
+        
+        # Show buttons
+        self._show_buttons()
+
+    def _update_table(self):
+        """Render the current page of data."""
+        # Clear current items
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+            
+        # Calculate slice
+        start_idx = self.current_page * self.page_size
+        end_idx = start_idx + self.page_size
+        page_items = self.current_data[start_idx:end_idx]
+        
+        # Populate
+        for result in page_items:
             affinity = result.get('Best Affinity (kcal/mol)', 'N/A')
             if isinstance(affinity, (int, float)):
                 affinity = f"{affinity:.2f}"
@@ -587,41 +661,34 @@ class ResultsTab:
                 result.get('Receptor', 'N/A'),
                 result['Ligand'],
                 affinity,
-                result.get('Engine', 'Vina')
+                result.get('Engine', 'Vina'),
+                result.get('Status', 'Unknown'),
+                result.get('Error', '')
             ))
+            
+        # Update Controls
+        self.lbl_page.configure(text=f"Page {self.current_page + 1} of {self.total_pages}")
         
-        # Add scrollbar
-        scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
-        self.tree.configure(yscroll=scrollbar.set)
-        
-        self.tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-        
-        # Show buttons
-        self._show_buttons()
-    
-    def _clear_results(self):
-        """Clear the results display."""
-        for widget in self.results_frame.winfo_children():
-            widget.destroy()
-        
-        # Hide buttons
-        self.button_frame.pack_forget()
-    
-    def _show_message(self, message: str):
-        """Show a message in the results area."""
-        label = ctk.CTkLabel(
-            self.results_frame,
-            text=message,
-            font=ctk.CTkFont(size=14)
-        )
-        label.pack(expand=True)
-    
+        self.btn_prev.configure(state="normal" if self.current_page > 0 else "disabled")
+        self.btn_next.configure(state="normal" if self.current_page < self.total_pages - 1 else "disabled")
+
+    def _next_page(self):
+        if self.current_page < self.total_pages - 1:
+            self.current_page += 1
+            self._update_table()
+            
+    def _prev_page(self):
+        if self.current_page > 0:
+            self.current_page -= 1
+            self._update_table()
+            
     def _show_buttons(self):
         """Show action buttons."""
-        self.button_frame.pack(fill="x", pady=(10, 0))
-        self.visualize_button.pack(side="left", padx=5)
-        self.save_button.pack(side="left", padx=5)
+        self.button_frame.pack(fill="x", pady=(10, 0)) # Ensure pack order
+        if not self.visualize_button.winfo_ismapped():
+            self.visualize_button.pack(side="left", padx=5)
+        if not self.save_button.winfo_ismapped():
+            self.save_button.pack(side="left", padx=5)
     
     def _save_results(self):
         """Save results to file."""
@@ -674,9 +741,14 @@ class ResultsTab:
                             # But user might have sorted? Treeview doesn't sort by default unless configured.
                             # Assuming index matches for now as we just inserted them.
                             
-                            # Get all items in tree to find indices
+                            # Get all items in tree to find indices on current page
                             all_items = self.tree.get_children()
-                            selected_indices = [all_items.index(item) for item in selected_items]
+                            
+                            # Calculate offset for current page
+                            page_offset = self.current_page * self.page_size
+                            
+                            # Map tree indices to global indices
+                            selected_indices = [all_items.index(item) + page_offset for item in selected_items]
                             
                             # Get selected summary items
                             selected_summary = [self.app.batch_results_summary[i] for i in selected_indices if i < len(self.app.batch_results_summary)]
@@ -701,7 +773,7 @@ class ResultsTab:
 
                         # Save batch results
                         # Get all keys for header
-                        keys = ['Receptor', 'Ligand', 'Mode', 'Affinity (kcal/mol)', 'RMSD L.B.', 'RMSD U.B.', 'Engine', 'OutputFile']
+                        keys = ['Receptor', 'Ligand', 'Mode', 'Best Affinity (kcal/mol)', 'RMSD L.B.', 'RMSD U.B.', 'Engine', 'Status', 'Error', 'OutputFile']
                         writer.writerow(keys)
                         
                         for result in results_to_export:
@@ -718,6 +790,8 @@ class ResultsTab:
                                 result.get('RMSD L.B.', ''),
                                 result.get('RMSD U.B.', ''),
                                 result.get('Engine', 'Vina'),
+                                result.get('Status', 'Success'),
+                                result.get('Error', ''),
                                 result.get('OutputFile', '')
                             ])
                 

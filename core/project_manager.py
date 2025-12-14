@@ -297,10 +297,19 @@ class ProjectManager:
             if batch_files:
                 session_data['batch_files'] = batch_files
             
-            # Save session file
+            # Save session file (Metadata only - Keep it lightweight)
+            # [OPTIMIZATION] Strip large results from JSON, rely on SQLite (project.db) for data
+            session_meta_data = session_data.copy()
+            if 'batch_results_summary' in session_meta_data:
+                del session_meta_data['batch_results_summary']
+            if 'last_results' in session_meta_data:
+                # Keep top 1 result for quick reference, discard the rest from JSON
+                top_results = session_meta_data['last_results'][:1] if session_meta_data['last_results'] else []
+                session_meta_data['last_results'] = top_results
+            
             session_file = session_folder / 'session.json'
             with open(session_file, 'w') as f:
-                json.dump(session_data, f, indent=4)
+                json.dump(session_meta_data, f, indent=4)
             
             # Add to project data
             session_info = {

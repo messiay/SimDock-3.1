@@ -3,6 +3,8 @@
         "obabel": "C:\\Users\\user\\Miniconda3\\Library\\bin\\obabel.exe",
         "vina": "vina",
         "autodock_gpu": "vina_gpu.exe",
+        "smina": "smina.exe",
+        "qvina": "qvina_w.exe",
         "chimerax": "C:\\Program Files\\ChimeraX 1.10.1\\bin\\ChimeraX.exe",
         "vmd": "vmd"
     },
@@ -13,6 +15,7 @@
             "autodock_gpu": "vina_gpu.exe",
             "chimerax": "C:\\Program Files\\ChimeraX 1.10.1\\bin\\ChimeraX.exe",
             "vmd": "vmd",
+            "smina": "smina.exe",
             "create_no_window": true
         },
         "linux": {

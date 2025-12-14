@@ -130,9 +130,27 @@ class ConfigManager:
     
     def get_executable_path(self, program: str) -> str:
         """Get executable path for a program."""
+        
+        # [PORTABILITY] 1. Priority: Check local ./bin folder relative to package
+        try:
+            # Assuming this file is in core/config_manager.py, root is one level up
+            root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            local_bin = os.path.join(root_dir, 'bin', program)
+            
+            if sys.platform == 'win32' and not local_bin.endswith('.exe'):
+                local_bin_exe = local_bin + '.exe'
+                if os.path.exists(local_bin_exe):
+                    return local_bin_exe
+            
+            if os.path.exists(local_bin):
+                 return local_bin
+                 
+        except Exception:
+            pass # Fallback if path manipulation fails
+            
         platform_config = self.get_platform_config()
         
-        # Determine candidate path
+        # 2. Config file settings
         if program in platform_config:
             path = platform_config[program]
         else:

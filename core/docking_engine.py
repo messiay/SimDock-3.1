@@ -45,7 +45,7 @@ class BaseDockingEngine(ABC):
     @abstractmethod
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """Run docking simulation."""
         pass
     
@@ -156,7 +156,7 @@ class VinaLikeEngine(BaseDockingEngine):
 
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, cwd: str = None, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """Run docking simulation."""
         
         command = self._build_command(
@@ -299,7 +299,7 @@ class AutoDockGPUEngine(BaseDockingEngine):
 
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, cwd: str = None, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """
         Run AutoDock-GPU docking.
         Note: AutoDock-GPU arguments can differ from Vina. 
@@ -466,7 +466,7 @@ class GninaEngine(VinaLikeEngine):
 
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """Run Gnina docking."""
         
         # Check if we are using a native Windows binary
@@ -583,7 +583,78 @@ class QuickVinaEngine(VinaLikeEngine):
         return "QuickVina"
     
     def _get_executable_path(self) -> str:
-        return self.executable_path or self.config_manager.get_executable_path("qvina")
+        # Check for qvina-w first (preferred)
+        path = self.config_manager.get_executable_path("qvina")
+        if not path or not os.path.exists(path):
+             # Fallback to local bin check for our Linux binaries
+             root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) 
+             qvina_Linux = os.path.join(root_dir, 'bin', 'qvina-w')
+             if os.path.exists(qvina_Linux):
+                 return qvina_Linux
+        return path
+
+    def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
+                   center: Tuple[float, float, float], size: Tuple[float, float, float],
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
+        """Run QuickVina docking (supports WSL fallback)."""
+        
+        # Check if native Windows
+        is_native = self.executable_path and self.executable_path.endswith('.exe')
+        
+        if is_native:
+            return super().run_docking(receptor_path, ligand_path, output_path, center, size, exhaustiveness, cwd, temp_dir, **kwargs)
+            
+        # WSL Execution
+        # Convert paths to WSL format
+        def to_wsl_path(win_path):
+            drive, path = os.path.splitdrive(os.path.abspath(win_path))
+            p = path.replace('\\', '/')
+            return f"/mnt/{drive.lower().strip(':')}{p}"
+
+        wsl_receptor = to_wsl_path(receptor_path)
+        wsl_ligand = to_wsl_path(ligand_path)
+        wsl_output = to_wsl_path(output_path)
+        
+        # Convert binary path to WSL
+        wsl_executable = to_wsl_path(self.executable_path)
+        
+        cx, cy, cz = center
+        sx, sy, sz = size
+        
+        command = [
+            "wsl", wsl_executable,
+            "--receptor", wsl_receptor,
+            "--ligand", wsl_ligand,
+            "--out", wsl_output,
+            "--center_x", f"{cx:.3f}",
+            "--center_y", f"{cy:.3f}", 
+            "--center_z", f"{cz:.3f}",
+            "--size_x", f"{sx:.3f}",
+            "--size_y", f"{sy:.3f}",
+            "--size_z", f"{sz:.3f}",
+            "--exhaustiveness", str(exhaustiveness)
+        ]
+        
+        result = run_command(command)
+        
+        if result and Path(output_path).exists():
+            scores = self.parse_output(result.stdout)
+            return {
+                'success': True,
+                'engine': self.get_name(),
+                'scores': scores,
+                'output_file': output_path,
+                'log': result.stdout,
+                'error': result.stderr
+            }
+        else:
+             return {
+                'success': False,
+                'engine': self.get_name(),
+                'error': 'QuickVina docking failed via WSL',
+                'log': result.stdout if result else '',
+                'error_log': result.stderr if result else ''
+            }
 
 
 class AutoDock4Engine(BaseDockingEngine):
@@ -600,7 +671,7 @@ class AutoDock4Engine(BaseDockingEngine):
 
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """Run AutoDock 4 docking (simplified workflow)."""
         # AD4 requires GPF generation -> Autogrid -> DPF generation -> Autodock
         # This is complex to automate fully without python scripts like prepare_gpf4.py
@@ -633,7 +704,7 @@ class RDockEngine(BaseDockingEngine):
 
     def run_docking(self, receptor_path: str, ligand_path: str, output_path: str,
                    center: Tuple[float, float, float], size: Tuple[float, float, float],
-                   exhaustiveness: int = 8, **kwargs) -> Dict[str, Any]:
+                   exhaustiveness: int = 8, cwd: str = None, temp_dir: str = None, **kwargs) -> Dict[str, Any]:
         """Run rDock docking via WSL."""
         
         # Check for WSL
@@ -650,13 +721,26 @@ class RDockEngine(BaseDockingEngine):
 
         try:
             # 1. Prepare Input Files
-            temp_dir = self.file_manager.create_temp_directory()
+            # [OPTIMIZATION] Use provided temp_dir for batch processing to avoid creating folders per ligand
+            if temp_dir and os.path.exists(temp_dir):
+                # Use a specific subdirectory for this run to avoid file collisions if running parallel threads
+                # But if running sequential batch, we can reuse.
+                # Let's assume sequential for now OR unique naming.
+                # rDock is messy with temp files, better to have a subfolder if threaded.
+                # But here we assume the caller provided a safe directory.
+                working_dir = temp_dir
+            else:
+                working_dir = self.file_manager.create_temp_directory()
             
             # rDock needs Receptor in MOL2 and Ligand in SD/MOL2
-            receptor_mol2 = os.path.join(temp_dir, "receptor.mol2")
+            # We use unique names to allow reuse of the same directory without conflicts
+            job_id = kwargs.get('job_id', 'single')
+            unique_suffix = f"{job_id}_{os.path.basename(ligand_path)}"
+            
+            receptor_mol2 = os.path.join(working_dir, f"receptor_{unique_suffix}.mol2")
             self.file_manager.convert_file(receptor_path, receptor_mol2)
             
-            ligand_sd = os.path.join(temp_dir, "ligand.sd")
+            ligand_sd = os.path.join(working_dir, f"ligand_{unique_suffix}.sd")
             self.file_manager.convert_file(ligand_path, ligand_sd)
             
             # 2. Generate Configuration File (dock.prm)
@@ -666,11 +750,11 @@ class RDockEngine(BaseDockingEngine):
             # Add a buffer of 6.0 Angstroms to ensure we cover the entire box and then some
             radius = math.sqrt((size[0]/2)**2 + (size[1]/2)**2 + (size[2]/2)**2) + 6.0
             
-            prm_path = os.path.join(temp_dir, "dock.prm")
-            with open(prm_path, "w") as f:
+            prm_path = os.path.join(working_dir, f"dock_{unique_suffix}.prm")
+            with open(prm_path, "w", newline='\n') as f:
                 f.write("RBT_PARAMETER_FILE_V1.00\n")
                 f.write("TITLE dock\n\n")
-                f.write("RECEPTOR_FILE receptor.mol2\n")
+                f.write(f"RECEPTOR_FILE receptor_{unique_suffix}.mol2\n")
                 # Removed RECEPTOR_FLEX to keep standard rigid docking
                 
                 f.write("SECTION MAPPER\n")
@@ -700,7 +784,7 @@ class RDockEngine(BaseDockingEngine):
                 p = path.replace('\\', '/')
                 return f"/mnt/{drive.lower().strip(':')}{p}"
 
-            wsl_temp_dir = to_wsl_path(temp_dir)
+            wsl_working_dir = to_wsl_path(working_dir)
             
             # 4. Run rbcavity (Cavity generation)
             # Create a shell script to avoid quoting issues
@@ -708,18 +792,18 @@ class RDockEngine(BaseDockingEngine):
             rbcavity_script_content = f"""#!/bin/bash
 export PATH="$PATH:/root/miniconda3/bin:/usr/local/bin"
 export RBT_ROOT="/root/rdock"
-cd {wsl_temp_dir}
+cd {wsl_working_dir}
 # Try both implicit and explicit paths
 if command -v rbcavity &> /dev/null; then
-    rbcavity -r dock.prm -was
+    rbcavity -r dock_{unique_suffix}.prm -was
 elif [ -f "/root/miniconda3/bin/rbcavity" ]; then
-    /root/miniconda3/bin/rbcavity -r dock.prm -was
+    /root/miniconda3/bin/rbcavity -r dock_{unique_suffix}.prm -was
 else
     echo "Error: rbcavity not found in PATH or /root/miniconda3/bin"
     exit 1
 fi
 """
-            rbcavity_script_path = os.path.join(temp_dir, "run_rbcavity.sh")
+            rbcavity_script_path = os.path.join(working_dir, f"run_rbcavity_{unique_suffix}.sh")
             with open(rbcavity_script_path, "w", newline='\n') as f:
                 f.write(rbcavity_script_content)
             
@@ -731,8 +815,22 @@ fi
             cavity_result = run_command(cavity_cmd)
             
             # Check if cavity generation was successful
-            if not os.path.exists(os.path.join(temp_dir, "dock.as")):
-                 error_msg = f'rbcavity failed - no cavity file (dock.as) generated.\nSTDOUT: {cavity_result.stdout if cavity_result else ""}\nSTDERR: {cavity_result.stderr if cavity_result else ""}'
+            expected_as = os.path.join(working_dir, f"dock_{unique_suffix}.as")
+            
+            # Fallback: look for any .as file if specific one missing
+            if not os.path.exists(expected_as):
+                 # List dir to debug
+                 try:
+                     files = os.listdir(working_dir)
+                     as_files = [f for f in files if f.endswith('.as')]
+                     if as_files:
+                         expected_as = os.path.join(working_dir, as_files[0])
+                 except:
+                     files = []
+
+            if not os.path.exists(expected_as):
+                 dir_contents = ", ".join(os.listdir(working_dir)) if os.path.exists(working_dir) else "Dir not found"
+                 error_msg = f'rbcavity failed - no cavity file (dock.as) generated.\nDirectory Contents: {dir_contents}\nSTDOUT: {cavity_result.stdout if cavity_result else ""}\nSTDERR: {cavity_result.stderr if cavity_result else ""}'
                  return {
                     'success': False,
                     'engine': self.get_name(),
@@ -747,10 +845,10 @@ fi
             rbdock_script_content = f"""#!/bin/bash
 export PATH="$PATH:/root/miniconda3/bin:/usr/local/bin"
 export RBT_ROOT="/root/rdock"
-cd {wsl_temp_dir}
-/root/miniconda3/bin/rbdock -r dock.prm -p dock.prm -n {num_runs} -i ligand.sd -o output
+cd {wsl_working_dir}
+/root/miniconda3/bin/rbdock -r dock_{unique_suffix}.prm -p dock_{unique_suffix}.prm -n {num_runs} -i ligand_{unique_suffix}.sd -o output_{unique_suffix}
 """
-            rbdock_script_path = os.path.join(temp_dir, "run_rbdock.sh")
+            rbdock_script_path = os.path.join(working_dir, f"run_rbdock_{unique_suffix}.sh")
             with open(rbdock_script_path, "w", newline='\n') as f:
                 f.write(rbdock_script_content)
                 
@@ -761,7 +859,7 @@ cd {wsl_temp_dir}
             
             # 6. Process Output
             # rDock produces output.sd
-            expected_output = os.path.join(temp_dir, "output.sd")
+            expected_output = os.path.join(working_dir, f"output_{unique_suffix}.sd")
             
             if os.path.exists(expected_output):
                 # Parse scores from SD file first
@@ -775,7 +873,7 @@ cd {wsl_temp_dir}
                     self.file_manager.convert_file(expected_output, final_output_pdb)
                     output_file = final_output_pdb if os.path.exists(final_output_pdb) else expected_output
                 except Exception as e:
-                    get_logger().warning(f"Could not convert SD to PDB: {e}. Using SD file directly.")
+                    # get_logger().warning(f"Could not convert SD to PDB: {e}. Using SD file directly.") # logger not in scope
                     output_file = expected_output
                 
                 return {
@@ -935,11 +1033,32 @@ class LeDockEngine(BaseDockingEngine):
                 # This is more reliable than relying on subprocess cwd propagation
                 command = ["wsl", "--cd", temp_dir, wsl_binary, "dock.in"]
                 
+                # [DEBUG] Log the command
+                try:
+                    debug_log = r"C:\Users\user\.gemini\antigravity\brain\67679a53-90aa-4c37-a49a-d06e7396b911\ledock_debug.log"
+                    with open(debug_log, "a") as f:
+                        f.write(f"\n[{os.path.basename(ligand_path)}] Starting LeDock...\n")
+                        f.write(f"Temp Dir: {temp_dir}\n")
+                        f.write(f"Command: {command}\n")
+                        f.write(f"Parameters: Center={center}, Size={size}\n")
+                except:
+                    pass
+                
                 # We run wsl command, but we need to be careful about paths in dock.in
                 # dock.in created by python has Windows paths? No, we used relative paths "receptor.pdb", "ligand.mol2"
                 # So running in the dir should work.
                 
-                result = run_command(command, cwd=temp_dir)
+                # [TIMEOUT] LeDock sometimes stalls on WSL. Cap at 10 minutes.
+                result = run_command(command, cwd=temp_dir, timeout=600)
+                
+                # [DEBUG] Log result
+                try:
+                    with open(debug_log, "a") as f:
+                        f.write(f"Exit Code: {result.returncode}\n")
+                        f.write(f"STDOUT:\n{result.stdout}\n")
+                        f.write(f"STDERR:\n{result.stderr}\n{'-'*50}\n")
+                except:
+                    pass
             else:
                 # Windows GUI version
                 # We cannot automate this in background.
@@ -994,6 +1113,13 @@ class LeDockEngine(BaseDockingEngine):
                 }
                 
         except Exception as e:
+            try:
+                debug_log = r"C:\Users\user\.gemini\antigravity\brain\67679a53-90aa-4c37-a49a-d06e7396b911\ledock_debug.log"
+                with open(debug_log, "a") as f:
+                    f.write(f"\n[CRITICAL ERROR] LeDock Exception: {str(e)}\n")
+            except:
+                pass
+                
             return {
                 'success': False,
                 'engine': self.get_name(),

@@ -71,12 +71,16 @@ def main():
     check_binary("Kernel2_Opt", bin_dir / "Kernel2_Opt.bin") # Not exec, but required
     
     # 2. Check Other Windows Binaries
-    check_binary("QuickVina 2", bin_dir / "qvina2.exe")
-    check_binary("QuickVina-W", bin_dir / "qvina-w.exe")
     check_binary("Smina", bin_dir / "smina.exe")
     
     # 3. Check WSL Connectivity
     if check_wsl():
+        # QuickVina via WSL (Linux binaries)
+        bin_dir_wsl = f"/mnt/c{str(bin_dir)[2:].replace(os.sep, '/')}"
+        
+        check_wsl_tool("QuickVina 2 (WSL)", f"'{bin_dir_wsl}/qvina2' --help")
+        check_wsl_tool("QuickVina-W (WSL)", f"'{bin_dir_wsl}/qvina-w' --help")
+        
         # 4. Check Linux Tools via WSL
         # Assuming typical installation paths or PATH availability
         check_wsl_tool("rDock (rbdock)", "which rbdock")
@@ -93,7 +97,7 @@ def main():
              print(f"\n--- Checking LeDock ---")
              print(f"[OK] LeDock binary found at: {ledock_bin}")
              # It runs via WSL, so we can try to check if it executes
-             wsl_path = f"/mnt/c/{str(ledock_bin).replace(':', '').replace(os.sep, '/')[1:]}" # Simple conversion
+             wsl_path = f"'/mnt/c{str(ledock_bin)[2:].replace(os.sep, '/')}'" # Quote path
              # LeDock usually needs arguments or prints help
              check_wsl_tool(f"LeDock (via WSL)", f"{wsl_path} -h || {wsl_path} --help")
         else:

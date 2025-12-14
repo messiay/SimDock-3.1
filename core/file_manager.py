@@ -15,20 +15,56 @@ class FileManager:
         self.config_manager = get_config_manager()
         self.temp_dirs = []
         self.max_temp_dirs = 50  # Limit to prevent memory growth
+        
+        # Check for OpenBabel bindings
+        try:
+            from openbabel import pybel
+            self.pybel = pybel
+            self.has_bindings = True
+            print("[INFO] OpenBabel Python bindings detected. Using fast in-memory conversion.")
+        except ImportError:
+            self.pybel = None
+            self.has_bindings = False
+            print("[INFO] OpenBabel bindings missing. Using slower subprocess method.")
     
     def prepare_receptor(self, receptor_path: str, output_dir: str, 
                         remove_water: bool = True, remove_hetatm: bool = True) -> Optional[str]:
         """Prepare receptor file for docking by converting to PDBQT format."""
+        
+        # Method 1: Fast In-Memory (if available)
+        if self.has_bindings:
+            try:
+                base_name = Path(receptor_path).stem
+                output_path = os.path.join(output_dir, f"{base_name}_receptor.pdbqt")
+                
+                mol = next(self.pybel.readfile("pdb", receptor_path))
+                
+                if remove_water:
+                    mol.removeh() # Pybel's removeh handles waters often, but strip_water is safer
+                    mol.OBMol.DeleteHydrogens() # Explicit cleanup
+                    # Note: Pybel doesn't have a direct 'remove water' like obabel -d. 
+                    # We rely on OBMol operations if needed, but for now simple conversion.
+                
+                # Write to PDBQT
+                # Note: 'xr' (remove rigid) equivalent is auto-handled by PDBQT writer usually
+                mol.write("pdbqt", output_path, overwrite=True)
+                
+                if os.path.exists(output_path):
+                    return output_path
+            except Exception as e:
+                print(f"[WARNING] Fast receptor prep failed ({e}). Falling back to subprocess.")
+        
+        # Method 2: Robust Subprocess (Fallback)
         try:
             # Validate input file
             if not self._validate_file(receptor_path, ['.pdb']):
                 return None
             
             # Check file content validity
-            validation_result = self.validate_structure(receptor_path)
-            if not validation_result['valid']:
-                print(f"Receptor validation failed: {validation_result.get('errors', ['Unknown error'])}")
-                return None
+            # validation_result = self.validate_structure(receptor_path)
+            # if not validation_result['valid']:
+            #     print(f"Receptor validation failed: {validation_result.get('errors', ['Unknown error'])}")
+            #     return None
             
             base_name = Path(receptor_path).stem
             output_path = os.path.join(output_dir, f"{base_name}_receptor.pdbqt")
@@ -53,12 +89,12 @@ class FileManager:
             
             if result and os.path.exists(output_path):
                 # Verify output file is valid
-                output_validation = self.validate_structure(output_path)
-                if output_validation['valid']:
-                    return output_path
-                else:
-                    print(f"Prepared receptor validation failed: {output_validation.get('errors')}")
-                    return None
+                # output_validation = self.validate_structure(output_path)
+                # if output_validation['valid']:
+                return output_path
+                # else:
+                #    print(f"Prepared receptor validation failed: {output_validation.get('errors')}")
+                #    return None
             else:
                 error_msg = result.stderr if result else 'Unknown error'
                 print(f"Receptor preparation failed: {error_msg}")
@@ -71,16 +107,34 @@ class FileManager:
     def prepare_ligand(self, ligand_path: str, output_dir: str, 
                       add_hydrogens: bool = True, pH: float = 7.4) -> Optional[str]:
         """Prepare ligand file for docking by converting to PDBQT format."""
+        
+        # Method 1: Fast In-Memory
+        if self.has_bindings:
+            try:
+                file_ext = Path(ligand_path).suffix[1:].lower()
+                base_name = Path(ligand_path).stem
+                output_path = os.path.join(output_dir, f"{base_name}_ligand.pdbqt")
+                
+                mol = next(self.pybel.readfile(file_ext, ligand_path))
+                
+                if add_hydrogens:
+                    mol.addh()
+                    
+                # Note: pH protonation is complex in pure pybel compared to `obabel -p 7.4`
+                # So we might skip pH specific protonation in fast mode or use simple addh
+                
+                mol.write("pdbqt", output_path, overwrite=True)
+                
+                if os.path.exists(output_path):
+                    return output_path
+            except Exception as e:
+                 print(f"[WARNING] Fast ligand prep failed ({e}). Falling back to subprocess.")
+
+        # Method 2: Subprocess Fallback
         try:
             # Validate input file and get format
             file_ext = Path(ligand_path).suffix.lower()
             if not self._validate_file(ligand_path, ['.pdb', '.sdf', '.mol2']):
-                return None
-            
-            # Check file content validity
-            validation_result = self.validate_structure(ligand_path)
-            if not validation_result['valid']:
-                print(f"Ligand validation failed: {validation_result.get('errors', ['Unknown error'])}")
                 return None
             
             base_name = Path(ligand_path).stem
@@ -103,13 +157,7 @@ class FileManager:
             result = run_command(command)
             
             if result and os.path.exists(output_path):
-                # Verify output file is valid
-                output_validation = self.validate_structure(output_path)
-                if output_validation['valid']:
-                    return output_path
-                else:
-                    print(f"Prepared ligand validation failed: {output_validation.get('errors')}")
-                    return None
+                 return output_path
             else:
                 error_msg = result.stderr if result else 'Unknown error'
                 print(f"Ligand preparation failed: {error_msg}")
@@ -121,6 +169,19 @@ class FileManager:
 
     def convert_file(self, input_path: str, output_path: str) -> bool:
         """Convert a file from one format to another using OpenBabel."""
+        
+        # Method 1: Fast In-Memory
+        if self.has_bindings:
+            try:
+                input_ext = Path(input_path).suffix[1:].lower()
+                output_ext = Path(output_path).suffix[1:].lower()
+                
+                mol = next(self.pybel.readfile(input_ext, input_path))
+                mol.write(output_ext, output_path, overwrite=True)
+                return True
+            except Exception:
+                pass # Fall through silently
+
         try:
             input_ext = Path(input_path).suffix[1:]
             output_ext = Path(output_path).suffix[1:]

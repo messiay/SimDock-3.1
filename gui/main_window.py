@@ -43,7 +43,6 @@ class MainWindow:
         self.file_processor = FileProcessor()
         self.session_manager = SessionManager()
         self.project_manager = ProjectManager()
-        self.project_manager = ProjectManager()
         self.config_manager = get_config_manager()
         self.logger = get_logger()
 
@@ -75,12 +74,14 @@ class MainWindow:
         self.selected_ligand_index = tk.IntVar(value=0)
         
         # Docking parameters
-        self.center_x = tk.DoubleVar(value=0.0)
-        self.center_y = tk.DoubleVar(value=0.0)
-        self.center_z = tk.DoubleVar(value=0.0)
-        self.size_x = tk.DoubleVar(value=20.0)
-        self.size_y = tk.DoubleVar(value=20.0)
-        self.size_z = tk.DoubleVar(value=20.0)
+        # Coordinates (Use StringVar to avoid TclError when clearing field)
+        self.center_x = tk.StringVar(value="0.0")
+        self.center_y = tk.StringVar(value="0.0")
+        self.center_z = tk.StringVar(value="0.0")
+        
+        self.size_x = tk.StringVar(value="20.0")
+        self.size_y = tk.StringVar(value="20.0")
+        self.size_z = tk.StringVar(value="20.0")
         self.exhaustiveness = tk.IntVar(value=8)
         
         # Engine selection
@@ -387,12 +388,17 @@ class MainWindow:
     def _save_current_receptor_config(self):
         """Save current UI values to the current receptor data."""
         if self.current_receptor_index >= 0 and self.current_receptor_index < len(self.receptors_data):
-            self.receptors_data[self.current_receptor_index]['center'] = (
-                self.center_x.get(), self.center_y.get(), self.center_z.get()
-            )
-            self.receptors_data[self.current_receptor_index]['size'] = (
-                self.size_x.get(), self.size_y.get(), self.size_z.get()
-            )
+            try:
+                self.receptors_data[self.current_receptor_index]['center'] = (
+                    float(self.center_x.get()), float(self.center_y.get()), float(self.center_z.get())
+                )
+                self.receptors_data[self.current_receptor_index]['size'] = (
+                    float(self.size_x.get()), float(self.size_y.get()), float(self.size_z.get())
+                )
+            except ValueError:
+                # If invalid, don't update data or set to 0.0? 
+                # Better to keep old data or be safe. 
+                pass
 
     def _add_receptor_to_list(self, file_path):
         """Add a receptor file to the list and select it."""
@@ -588,12 +594,12 @@ class MainWindow:
     
     def _on_coordinates_calculated(self, center: tuple, size: tuple):
         """Handle calculated coordinates."""
-        self.center_x.set(round(center[0], 3))
-        self.center_y.set(round(center[1], 3))
-        self.center_z.set(round(center[2], 3))
-        self.size_x.set(round(size[0], 3))
-        self.size_y.set(round(size[1], 3))
-        self.size_z.set(round(size[2], 3))
+        self.center_x.set(str(round(center[0], 3)))
+        self.center_y.set(str(round(center[1], 3)))
+        self.center_z.set(str(round(center[2], 3)))
+        self.size_x.set(str(round(size[0], 3)))
+        self.size_y.set(str(round(size[1], 3)))
+        self.size_z.set(str(round(size[2], 3)))
         self.update_status("Coordinates calculated successfully")
     
     def _on_calculation_error(self, error: str):
@@ -688,8 +694,11 @@ class MainWindow:
             self.root.after(0, lambda: self.update_status(f"Running {engine.get_name()}...", 50))
             output_path = os.path.join(self.file_manager.create_temp_directory(), "docked_poses.pdbqt")
             
-            center = (self.center_x.get(), self.center_y.get(), self.center_z.get())
-            size = (self.size_x.get(), self.size_y.get(), self.size_z.get())
+            try:
+                center = (float(self.center_x.get()), float(self.center_y.get()), float(self.center_z.get()))
+                size = (float(self.size_x.get()), float(self.size_y.get()), float(self.size_z.get()))
+            except ValueError:
+                raise Exception("Invalid dockng coordinates. Please ensure all Box Center and Size values are numbers.")
             
             # Calculate exhaustiveness
             if self.use_adaptive_exhaustiveness.get():
@@ -729,7 +738,7 @@ class MainWindow:
         prepared_ligands = {}
         max_workers = max(1, multiprocessing.cpu_count() - 1)
         
-        self.update_status(f"Preparing {len(ligand_paths)} ligands...", 0)
+        self.root.after(0, lambda: self.update_status(f"Preparing {len(ligand_paths)} ligands...", 0))
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_path = {
@@ -755,7 +764,8 @@ class MainWindow:
                     print(f"Failed to prepare {path}: {e}")
                 
                 completed += 1
-                self.update_status(f"Preparing ligands... ({completed}/{len(ligand_paths)})", (completed/len(ligand_paths))*10) # Scale to 10%
+                progress = (completed/len(ligand_paths))*10
+                self.root.after(0, lambda p=progress: self.update_status(f"Preparing ligands... ({completed}/{len(ligand_paths)})", p))
                 
         return prepared_ligands
 
@@ -776,6 +786,10 @@ class MainWindow:
                 self.full_batch_results.clear()
                 self.last_run_type = 'batch'
             
+            # [OPTIMIZATION] Create Master Temporary Directory for this batch run
+            master_temp_dir = self.file_manager.create_temp_directory()
+            self.root.after(0, lambda: self.update_status(f"Batch workspace: {os.path.basename(master_temp_dir)}"))
+
             # 1. Prepare all ligands in parallel first
             prepared_ligands = self._prepare_ligands_batch(engine, self.ligand_library)
             
@@ -807,7 +821,7 @@ class MainWindow:
                 self.root.after(0, lambda n=receptor_name: self.update_status(f"Preparing receptor {n}...", 10))
                 
                 # Prepare receptor
-                receptor_pdbqt = engine.prepare_receptor(receptor_path, self.file_manager.create_temp_directory())
+                receptor_pdbqt = engine.prepare_receptor(receptor_path, master_temp_dir)
                 if not receptor_pdbqt:
                     print(f"Failed to prepare receptor {receptor_name}")
                     continue
@@ -833,7 +847,7 @@ class MainWindow:
                         executor.submit(
                             self._process_single_ligand, 
                             engine, receptor_pdbqt, prepared_ligands[ligand_path], ligand_path,
-                            center, size, exhaustiveness, seed, cpu_per_instance
+                            center, size, exhaustiveness, seed, cpu_per_instance, master_temp_dir
                         ): ligand_path for ligand_path in prepared_ligands
                     }
                     
@@ -853,22 +867,34 @@ class MainWindow:
                             self.root.after(0, lambda p=progress, ln=ligand_name, rn=receptor_name: self.update_status(f"Docking {ln} @ {rn}", p))
                             
                             if result:
+                                # Check if it was an error result
+                                error_msg = result.get('error_msg')
+                                affinity_display = "Error" if error_msg else result['affinity']
+                                status_display = "Failed" if error_msg else "Success"
+
                                 # Add receptor name to result
                                 result['receptor_name'] = receptor_name
                                 
-                                if use_hierarchical:
+                                if use_hierarchical and not error_msg:
                                     screening_results.append(result)
                                 else:
+                                    # Always append to summary even on error, so user sees it
                                     with self.thread_lock:
-                                        self.batch_results_summary.append({
+                                        summary_item = {
                                             'Receptor': receptor_name,
                                             'Ligand': result['ligand_name'], 
-                                            'Best Affinity (kcal/mol)': result['affinity'], 
+                                            'Best Affinity (kcal/mol)': affinity_display, 
                                             'OutputFile': result['output_path'],
                                             'Engine': engine.get_name(),
-                                            'ReceptorPath': receptor_pdbqt
-                                        })
-                                        if result['scores']:
+                                            'ReceptorPath': receptor_pdbqt,
+                                            'Status': status_display
+                                        }
+                                        if error_msg:
+                                            summary_item['Error'] = error_msg
+                                            
+                                        self.batch_results_summary.append(summary_item)
+                                        
+                                        if result.get('scores'):
                                             for score in result['scores']:
                                                 self.full_batch_results.append({
                                                     'Receptor': receptor_name,
@@ -876,7 +902,7 @@ class MainWindow:
                                                     **score
                                                 })
                         except Exception as e:
-                            print(f"Error: {e}")
+                            print(f"Error processing future: {e}")
 
                 # Refinement Phase (per receptor)
                 if use_hierarchical and screening_results:
@@ -903,7 +929,7 @@ class MainWindow:
                             executor.submit(
                                 self._process_single_ligand,
                                 engine, receptor_pdbqt, cand['ligand_pdbqt'], cand['ligand_path'],
-                                center, size, max(32, self.exhaustiveness.get() * 2), seed, cpu_per_instance
+                                center, size, max(32, self.exhaustiveness.get() * 2), seed, cpu_per_instance, master_temp_dir
                             ): cand for cand in top_candidates
                         }
                         
@@ -912,17 +938,22 @@ class MainWindow:
                             try:
                                 result = future.result()
                                 if result:
+                                    # Handle refinement success/failure
+                                    error_msg = result.get('error_msg')
+                                    affinity_display = "Error" if error_msg else result['affinity']
+                                    status_display = "Refined" if not error_msg else "Refinement Failed"
+
                                     with self.thread_lock:
                                         self.batch_results_summary.append({
                                             'Receptor': receptor_name,
                                             'Ligand': result['ligand_name'], 
-                                            'Best Affinity (kcal/mol)': result['affinity'], 
+                                            'Best Affinity (kcal/mol)': affinity_display, 
                                             'OutputFile': result['output_path'],
                                             'Engine': engine.get_name(),
-                                            'Status': 'Refined',
+                                            'Status': status_display,
                                             'ReceptorPath': receptor_pdbqt
                                         })
-                                        if result['scores']:
+                                        if result.get('scores'):
                                             for score in result['scores']:
                                                 self.full_batch_results.append({
                                                     'Receptor': receptor_name,
@@ -931,6 +962,19 @@ class MainWindow:
                                                 })
                             except Exception as e:
                                 print(f"Refine error: {e}")
+
+            # [FAILSAFE] If no results were generated, add a placeholder error
+            with self.thread_lock:
+                if not self.batch_results_summary:
+                    self.batch_results_summary.append({
+                        'Receptor': 'System',
+                        'Ligand': 'None', 
+                        'Best Affinity (kcal/mol)': 'Error', 
+                        'OutputFile': None,
+                        'Engine': engine.get_name(),
+                        'Status': 'Failed',
+                        'Error': 'No results generated. Check receptor preparation.'
+                    })
 
             self.root.after(0, lambda: self.update_status("Batch Docking Completed", 100))
             self.root.after(0, self._on_batch_docking_complete)
@@ -941,7 +985,7 @@ class MainWindow:
         except Exception as e:
             self.root.after(0, lambda err=str(e): self._on_docking_error(err))
     
-    def _process_single_ligand(self, engine, receptor_pdbqt, ligand_pdbqt, ligand_path, center, size, exhaustiveness, seed, cpu=None):
+    def _process_single_ligand(self, engine, receptor_pdbqt, ligand_pdbqt, ligand_path, center, size, exhaustiveness, seed, cpu=None, temp_dir=None):
         """Process a single ligand (docking only, preparation done beforehand)."""
         try:
             ligand_name = os.path.basename(ligand_path)
@@ -951,38 +995,68 @@ class MainWindow:
             if current_exh is None: # Adaptive mode
                 current_exh = engine.get_adaptive_exhaustiveness(ligand_pdbqt)
             
-            output_path = os.path.join(self.file_manager.create_temp_directory(), f"{ligand_name}_out.pdbqt")
+            # [OPTIMIZATION] Use shared temp directory if provided
+            if temp_dir:
+                output_dir = temp_dir
+            else:
+                output_dir = self.file_manager.create_temp_directory()
+
+            output_path = os.path.join(output_dir, f"{ligand_name}_out.pdbqt")
             
             # Prepare kwargs
             kwargs = {'exhaustiveness': current_exh, 'seed': seed}
             if cpu is not None:
                 kwargs['cpu'] = cpu
             
+            # [OPTIMIZATION] Pass temp_dir to engine (Crucial for RDock)
             result = engine.run_docking(
                 receptor_pdbqt, ligand_pdbqt, output_path,
-                center, size, **kwargs
+                center, size, temp_dir=temp_dir, **kwargs
             )
             
             actual_output_path = result.get('output_file', output_path)
             best_score = 999.9
             scores = []
+            error_msg = None
             
             if result['success'] and result['scores']:
                 best_score = result['scores'][0]['Affinity (kcal/mol)']
                 scores = result['scores']
-            
+            elif not result['success']:
+                error_msg = result.get('error', 'Docking Failed (Unknown Error)')
+
             return {
                 'ligand_name': ligand_name,
                 'ligand_path': ligand_path,
                 'ligand_pdbqt': ligand_pdbqt,
                 'affinity': best_score,
                 'output_path': actual_output_path,
-                'scores': scores
+                'scores': scores,
+                'error_msg': error_msg
             }
             
         except Exception as e:
-            print(f"Exception in _process_single_ligand for {ligand_path}: {e}")
-            return None
+            error_str = str(e)
+            print(f"Exception in _process_single_ligand for {ligand_path}: {error_str}")
+            
+            # [DEBUG] Write error to file for agent inspection
+            try:
+                debug_log = r"C:\Users\user\.gemini\antigravity\brain\67679a53-90aa-4c37-a49a-d06e7396b911\docking_failure.log"
+                with open(debug_log, "a") as f:
+                    f.write(f"\n[{ligand_name}] ERROR:\n{error_str}\n{'-'*50}\n")
+            except:
+                pass
+
+            # Return error result instead of None, so the user sees it in the table
+            return {
+                'ligand_name': os.path.basename(ligand_path),
+                'ligand_path': ligand_path,
+                'ligand_pdbqt': ligand_pdbqt,
+                'affinity': 999.9,
+                'output_path': None,
+                'scores': [],
+                'error_msg': error_str
+            }
 
     def _on_docking_complete(self, result: Dict[str, Any]):
         """Handle single docking completion."""

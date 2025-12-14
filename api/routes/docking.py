@@ -203,31 +203,33 @@ def run_batch_docking_task(job_id: str, config: BatchDockingConfig, project_path
             
             print(f"DEBUG: Docking {lig_name}...")
             try:
-                 res = engine.run_docking(
+                res = engine.run_docking(
                     receptor_path,
                     lig_path,
                     str(out_path),
                     center=(config.config.center_x, config.config.center_y, config.config.center_z),
                     size=(config.config.size_x, config.config.size_y, config.config.size_z),
-                    exhaustiveness=config.exhaustiveness
+                    exhaustiveness=config.exhaustiveness,
+                    temp_dir=str(extract_dir),
+                    job_id=job_id # For unique naming in RDock
                 )
                  
-                 score = res.get('scores', [{}])[0].get('Affinity (kcal/mol)') if res.get('scores') else None
-                 success = res['success']
-                 
-                 results.append({
-                     "ligand": lig_name,
-                     "success": success,
-                     "score": score
-                 })
-                 
-                 # Structure for ProjectManager
-                 batch_results_summary.append({
-                     "Ligand": lig_name,
-                     "Score": score if score else "N/A",
-                     "OutputFile": str(out_path) if success else None,
-                     "Status": "Success" if success else "Failed"
-                 })
+                score = res.get('scores', [{}])[0].get('Affinity (kcal/mol)') if res.get('scores') else None
+                success = res['success']
+                
+                results.append({
+                    "ligand": lig_name,
+                    "success": success,
+                    "score": score
+                })
+                
+                # Structure for ProjectManager
+                batch_results_summary.append({
+                    "Ligand": lig_name,
+                    "Score": score if score else "N/A",
+                    "OutputFile": str(out_path) if success else None,
+                    "Status": "Success" if success else "Failed"
+                })
                  
             except Exception as e:
                 print(f"Error docking {lig_name}: {e}")
